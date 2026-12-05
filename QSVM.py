@@ -227,8 +227,10 @@ def circuit_stats(n_features, reps=repititions):
 ### Full QSVM Run (Train, Test, Evaluate) ###
 def run_qsvm(X_train, y_train, 
                 X_test, y_test, 
-                C=1.0, shots=shots, exact=False, verbose=True):
+                C=1.0, shots=shots, exact=False, verbose=True, scale=1.0):
     '''
+    # PHASE 4 CHANGE: new `scale` argument = the scale factor the features were preprocessed with.
+    # default of scale=1 is same as Phase 3 implementation
     exact=False: shot-based kernel on the AerSimulator (real experiment)
     exact=True:  statevector kernel (no shots).
 
@@ -244,8 +246,14 @@ def run_qsvm(X_train, y_train,
     # Validating data, making sure its properly scaled
     # --> must be within [0, pi]
     # 1e-9: tolerance for floating-point rounding
-    if X_train.min() < 0 or X_train.max() > np.pi + 1e-9:
-        print("WARNING: training features are outside [0, pi]; check preprocessing")
+
+    # PHASE 4 CHANGE: the check used to be hard-coded to [0, pi] and only looked at X_train.
+    upper = scale * np.pi
+    for name, X in (("training", X_train), ("test", X_test)):
+        if X.min() < -1e-9 or X.max() > upper + 1e-9:
+            print(f"WARNING: {name} features are outside [0, {scale:g}*pi]; check preprocessing / scale")
+    # if X_train.min() < 0 or X_train.max() > np.pi + 1e-9:
+        # print("WARNING: training features are outside [0, pi]; check preprocessing")
 
     model = QSVM(C=C, shots=shots, exact=exact).fit(X_train, y_train)
 
@@ -275,6 +283,7 @@ def run_qsvm(X_train, y_train,
         "mean_off_diagonal_K": float(model.K_train[off_diag].mean()) if off_diag.any() else float("nan"),
         # symmetric --> training model, A=B
         "is_symmetric": bool(np.allclose(model.K_train, model.K_train.T)),
+        "scale": scale, # PHASE 4 CHANGE: record which scale factor produced this result
     }
 
     if  not exact:
