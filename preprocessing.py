@@ -54,8 +54,10 @@ def sample_training_subset(X_pool, y_pool, n_train, seed=seed):
 
 def build_preprocessor(n_features, scale=1.0):
     '''
-    # PHASE 4 CHANGE: new `scale` argument (the scale factor s) to shrink angle range so smaller s keeps kernel values spread out more, 
-    # larger s makes them more concentrated near 1.0
+    # PHASE 4 CHANGE: new `scale` argument (the scale factor s) 
+    # Large s pushes kernel values toward 0 (points look unrelated),
+    # very small s pushes them toward 1 (points look identical)
+    # --> CV picks s in between.
     30 raw features --> n_features angles in [0, pi]
         1. StandardScaler: zero mean / unit variance, so PCA isn't dominated by large-unit features
         2. PCA: keep the n_features directions with the most variance (one per qubit)

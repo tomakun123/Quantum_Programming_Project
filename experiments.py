@@ -1,5 +1,6 @@
 import numpy as np
 from sklearn.svm import SVC
+from typing import Literal
 
 from QSVM import run_qsvm, shots
 from preprocessing import load_split, sample_training_subset, preprocess, seed
@@ -14,9 +15,12 @@ from preprocessing import load_split, sample_training_subset, preprocess, seed
 C = 1.0  # same regularization for both models so only the kernel differs
 
 
-def run_classical_svm(X_train, y_train, X_test, y_test, C=C):
-    '''Classical reference: scikit-learn SVC with the RBF kernel (gamma="scale", the default).'''
-    model = SVC(kernel="rbf", C=C).fit(X_train, y_train)
+def run_classical_svm(X_train, y_train, X_test, y_test, C=C, gamma: float | Literal["scale", "auto"] = "scale"):
+    '''
+    # PHASE 4 CHANGE: new `gamma` argument so the CV-tuned gamma can be passed in
+    Classical reference: scikit-learn SVC with the RBF kernel (gamma="scale", the default)
+    '''
+    model = SVC(kernel="rbf", C=C, gamma=gamma).fit(X_train, y_train)
     train_acc = float(model.score(X_train, y_train))
     test_acc = float(model.score(X_test, y_test))
     return {
