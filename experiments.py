@@ -1,8 +1,14 @@
 import numpy as np
 from sklearn.svm import SVC
+from typing import Literal
 
 from QSVM import run_qsvm, shots
 from preprocessing import load_split, sample_training_subset, preprocess, seed
+
+# Phase 4 implementation: cross-validation tuning of the RBF SVM and the QSVM
+import json
+import os
+from tuning import tune_qsvm, tune_rbf
 
 '''
  Purpose of this file:
@@ -14,9 +20,12 @@ from preprocessing import load_split, sample_training_subset, preprocess, seed
 C = 1.0  # same regularization for both models so only the kernel differs
 
 
-def run_classical_svm(X_train, y_train, X_test, y_test, C=C):
-    '''Classical reference: scikit-learn SVC with the RBF kernel (gamma="scale", the default).'''
-    model = SVC(kernel="rbf", C=C).fit(X_train, y_train)
+def run_classical_svm(X_train, y_train, X_test, y_test, C=C, gamma: float | Literal["scale", "auto"] = "scale"):
+    '''
+    # PHASE 4 CHANGE: new `gamma` argument so the CV-tuned gamma can be passed in
+    Classical reference: scikit-learn SVC with the RBF kernel (gamma="scale", the default)
+    '''
+    model = SVC(kernel="rbf", C=C, gamma=gamma).fit(X_train, y_train)
     train_acc = float(model.score(X_train, y_train))
     test_acc = float(model.score(X_test, y_test))
     return {
@@ -104,33 +113,35 @@ def print_prediction_check(cases):
         label = f"{case['n_features']} qubits, {case['n_train']} train"
         print(f"{label:<22} | {q:>9.1%} | {r:>8.1%} | {q - r:>+10.1%} | {'yes' if q >= r else 'no'}")
 
+#####
+# Phase 3 implementation (exact kernel, C=1, 10 samples only), being replaced with full sweep for Phase 4 below
+#####
 
-def repeat_test_case(n_features, n_train, n_repeats=10):
-    '''
-    Is one 10-sample draw representative? Repeat the test case on n_repeats different
-    training subsets (seeds 0..n_repeats-1), same fixed test set.
-    Uses the exact statevector kernel: it matched the shot-based kernel above and runs in seconds.
-    '''
-    X_pool, X_test_raw, y_pool, y_test = load_split()
-    qsvm_acc, rbf_acc = [], []
-    for s in range(n_repeats):
-        X_train_raw, y_train = sample_training_subset(X_pool, y_pool, n_train, s)
-        X_train, X_test, _ = preprocess(X_train_raw, X_test_raw, n_features)
-        qsvm_acc.append(run_qsvm(X_train, y_train, X_test, y_test, C=C, exact=True, verbose=False)["test_acc"])
-        rbf_acc.append(run_classical_svm(X_train, y_train, X_test, y_test)["test_acc"])
-    return np.array(qsvm_acc), np.array(rbf_acc)
+# def repeat_test_case(n_features, n_train, n_repeats=10):
+#     '''
+#     Is one 10-sample draw representative? Repeat the test case on n_repeats different
+#     training subsets (seeds 0..n_repeats-1), same fixed test set.
+#     Uses the exact statevector kernel: it matched the shot-based kernel above and runs in seconds.
+#     '''
+#     X_pool, X_test_raw, y_pool, y_test = load_split()
+#     qsvm_acc, rbf_acc = [], []
+#     for s in range(n_repeats):
+#         X_train_raw, y_train = sample_training_subset(X_pool, y_pool, n_train, s)
+#         X_train, X_test, _ = preprocess(X_train_raw, X_test_raw, n_features)
+#         qsvm_acc.append(run_qsvm(X_train, y_train, X_test, y_test, C=C, exact=True, verbose=False)["test_acc"])
+#         rbf_acc.append(run_classical_svm(X_train, y_train, X_test, y_test)["test_acc"])
+#     return np.array(qsvm_acc), np.array(rbf_acc)
 
 
-def print_repeat_check(test_cases, n_repeats=10):
-    print(f"\n=== Robustness check: {n_repeats} random training subsets per test case "
-          f"(exact kernel, same test set) ===")
-    print(f"{'Test case':<22} | {'QSVM test (mean ± std)':>22} | {'RBF test (mean ± std)':>21}")
-    print("-" * 71)
-    for n, m in test_cases:
-        q, r = repeat_test_case(n, m, n_repeats)
-        label = f"{n} qubits, {m} train"
-        print(f"{label:<22} | {q.mean():>14.1%} ± {q.std():>5.1%} | {r.mean():>13.1%} ± {r.std():>5.1%}")
-
+# def print_repeat_check(test_cases, n_repeats=10):
+#     print(f"\n=== Robustness check: {n_repeats} random training subsets per test case "
+#           f"(exact kernel, same test set) ===")
+#     print(f"{'Test case':<22} | {'QSVM test (mean ± std)':>22} | {'RBF test (mean ± std)':>21}")
+#     print("-" * 71)
+#     for n, m in test_cases:
+#         q, r = repeat_test_case(n, m, n_repeats)
+#         label = f"{n} qubits, {m} train"
+#         print(f"{label:<22} | {q.mean():>14.1%} ± {q.std():>5.1%} | {r.mean():>13.1%} ± {r.std():>5.1%}")
 
 def run_results(test_cases=((2, 10), (4, 10))):
     '''Results section: run every (n_features, n_train) test case and print all tables.'''
@@ -138,5 +149,77 @@ def run_results(test_cases=((2, 10), (4, 10))):
     for case in cases:
         print_test_case(case)
     print_prediction_check(cases)
-    print_repeat_check(test_cases)
+    # print_repeat_check(test_cases) // Phase 3 check, now replaced with the full sweep below
     return cases
+
+### PHASE 4: full sweep ###
+
+def repeat_test_case(n_features, n_train, n_repeats=10):
+    '''
+    One test case repeated on n_repeats training subsets (seeds 0..n_repeats-1), same test set.
+    For each subset: tune on the training subset (CV), then test the QSVM with shots,
+    the QSVM with the exact kernel, and the RBF SVM.
+    '''
+    X_pool, X_test_raw, y_pool, y_test = load_split()
+    runs = []
+
+    for i in range(n_repeats):
+        X_train_raw, y_train = sample_training_subset(X_pool, y_pool, n_train, i)
+
+        # hyperparameters from cross-validation on the training subset only
+        q = tune_qsvm(X_train_raw, y_train, n_features, i)
+        r = tune_rbf(X_train_raw, y_train, n_features, i)
+
+        # QSVM: features scaled to [0, s*pi] with the chosen s
+        X_train, X_test, _ = preprocess(X_train_raw, X_test_raw, n_features, q["scale"])
+        qsvm_shots = run_qsvm(X_train, y_train, X_test, y_test, C=q["C"], scale=q["scale"], verbose=False)
+        qsvm_exact = run_qsvm(X_train, y_train, X_test, y_test, C=q["C"], scale=q["scale"], exact=True, verbose=False)
+
+        # RBF SVM: features in [0, pi]
+        X_train, X_test, _ = preprocess(X_train_raw, X_test_raw, n_features)
+        rbf = run_classical_svm(X_train, y_train, X_test, y_test, C=r["C"], gamma=r["gamma"])
+
+        runs.append({
+            "s": q["scale"], "C": q["C"],             # chosen QSVM settings
+            "rbf_C": r["C"], "gamma": r["gamma"],     # chosen RBF settings
+            "qsvm_shots": qsvm_shots["test_acc"],
+            "qsvm_exact": qsvm_exact["test_acc"],
+            "rbf": rbf["test_acc"],
+        })
+    return runs
+
+
+def run_sweep(sizes=(10, 20, 50, 100), qubits=(2, 4), n_repeats=10, path="results/sweep.json"):
+    '''
+    Runs every (qubits, training size) case and saves the file after each one.
+    Cases already in the file are skipped, so a stopped run continues where it left off.
+    '''
+    results = json.load(open(path)) if os.path.exists(path) else {}
+
+    for n in qubits:
+        for m in sizes:
+            key = f"{n}q_{m}"
+            if key in results:
+                continue
+            print(f"Running {n} qubits, {m} training samples ...", flush=True)
+            results[key] = repeat_test_case(n, m, n_repeats)
+
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                json.dump(results, f, indent=2)
+    return results
+
+
+def print_sweep_table(results):
+    '''Test accuracy, mean ± std over the training subsets, for every case.'''
+    print("\n=== Full sweep: test accuracy, mean ± std over training subsets ===")
+    print(f"{'Case':<20} | {'QSVM shots':>15} | {'QSVM exact':>15} | {'RBF SVM':>15}")
+    print("-" * 74)
+    for key, runs in results.items():
+        n, m = key.split("q_")
+        label = f"{n} qubits, {m} train"
+        row = f"{label:<20}"
+        for model in ("qsvm_shots", "qsvm_exact", "rbf"):
+            acc = np.array([run[model] for run in runs])
+            row += f" | {acc.mean():>7.1%} ± {acc.std(ddof=1):>5.1%}"
+        print(row)

@@ -52,8 +52,12 @@ def sample_training_subset(X_pool, y_pool, n_train, seed=seed):
     return X_sub, y_sub
 
 
-def build_preprocessor(n_features):
+def build_preprocessor(n_features, scale=1.0):
     '''
+    # PHASE 4 CHANGE: new `scale` argument (the scale factor s) 
+    # Large s pushes kernel values toward 0 (points look unrelated),
+    # very small s pushes them toward 1 (points look identical)
+    # --> CV picks s in between.
     30 raw features --> n_features angles in [0, pi]
         1. StandardScaler: zero mean / unit variance, so PCA isn't dominated by large-unit features
         2. PCA: keep the n_features directions with the most variance (one per qubit)
@@ -63,14 +67,15 @@ def build_preprocessor(n_features):
     return make_pipeline(
         StandardScaler(),
         PCA(n_components=n_features),
-        MinMaxScaler(feature_range=(0, np.pi), clip=True),
+        MinMaxScaler(feature_range=(0, scale * np.pi), clip=True),
     )
 
 
-def preprocess(X_train, X_test, n_features):
+def preprocess(X_train, X_test, n_features, scale=1.0):
     '''
+    # PHASE 4 CHANGE: new `scale` argument, passed straight through to build_preprocessor -> default of 1.0 is same as phase 3
     Fit on the training points only, then apply the same transform to the test points.
     Returns the transformed X_train, X_test and the fitted pipeline.
     '''
-    prep = build_preprocessor(n_features).fit(X_train)
+    prep = build_preprocessor(n_features, scale).fit(X_train)
     return prep.transform(X_train), prep.transform(X_test), prep
