@@ -10,6 +10,11 @@ import json
 import os
 from tuning import tune_qsvm, tune_rbf
 
+# PHASE 4: noise study swaps QSVM.simulator
+import QSVM
+from qiskit_aer import AerSimulator
+from qiskit_aer.noise import NoiseModel, depolarizing_error
+
 '''
  Purpose of this file:
     1. Classical baseline: SVM with an RBF kernel (same C as the QSVM)
@@ -223,3 +228,79 @@ def print_sweep_table(results):
             acc = np.array([run[model] for run in runs])
             row += f" | {acc.mean():>7.1%} ± {acc.std(ddof=1):>5.1%}"
         print(row)
+
+### PHASE 4: shots and noise study ###
+
+def shots_study(n_features=2, n_train=50, shot_counts=(128, 512, 1024, 4096), n_repeats=5, path="results/shots.json"):
+    '''
+    Same case rerun at several shot counts (s and C tuned once per training subset, exact kernel).
+    Results are saved to `path`; if the file already exists it is only printed.
+    '''
+    if os.path.exists(path):
+        runs = json.load(open(path))
+    else:
+        X_pool, X_test_raw, y_pool, y_test = load_split()
+        runs = []
+        for i in range(n_repeats):
+            X_train_raw, y_train = sample_training_subset(X_pool, y_pool, n_train, i)
+            q = tune_qsvm(X_train_raw, y_train, n_features, i)
+            X_train, X_test, _ = preprocess(X_train_raw, X_test_raw, n_features, q["scale"])
+
+            run = {"exact": run_qsvm(X_train, y_train, X_test, y_test, C=q["C"], scale=q["scale"], exact=True, verbose=False)["test_acc"]}
+            for n_shots in shot_counts:
+                run[str(n_shots)] = run_qsvm(X_train, y_train, X_test, y_test, C=q["C"], scale=q["scale"], shots=n_shots, verbose=False)["test_acc"]
+            runs.append(run)
+
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(runs, f, indent=2)
+
+    print(f"\n=== Shots study: {n_features} qubits, {n_train} training samples, test accuracy mean ± std ===")
+    for key in runs[0]:
+        acc = np.array([run[key] for run in runs])
+        label = "exact kernel" if key == "exact" else f"{key} shots"
+        print(f"{label:<14} | {acc.mean():>6.1%} ± {acc.std(ddof=1):>5.1%}")
+
+
+def noise_study(qubits=(2, 4), n_train=20, noise_levels=(0.0, 0.01, 0.03), n_repeats=5, path="results/noise.json"):
+    '''
+    Small case on a noisy simulator: depolarizing error p on every CNOT and p/10 on every 1-qubit gate.
+    QSVM.py runs every circuit on its module-level `simulator`, so we swap that for each noise level
+    and put the noiseless one back at the end. Saved to `path`; if the file exists it is only printed.
+    '''
+    if os.path.exists(path):
+        results = json.load(open(path))
+    else:
+        noiseless = QSVM.simulator
+        X_pool, X_test_raw, y_pool, y_test = load_split()
+        results = {}
+        for n in qubits:
+            results[f"{n}q"] = []
+            for i in range(n_repeats):
+                X_train_raw, y_train = sample_training_subset(X_pool, y_pool, n_train, i)
+                q = tune_qsvm(X_train_raw, y_train, n, i)
+                X_train, X_test, _ = preprocess(X_train_raw, X_test_raw, n, q["scale"])
+
+                run = {}
+                for p in noise_levels:
+                    noise = NoiseModel()
+                    if p > 0:
+                        noise.add_all_qubit_quantum_error(depolarizing_error(p / 10, 1), ["rz", "sx", "x"])
+                        noise.add_all_qubit_quantum_error(depolarizing_error(p, 2), ["cx"])
+                    QSVM.simulator = AerSimulator(noise_model=noise, seed_simulator=QSVM.seed_simulator)
+                    r = run_qsvm(X_train, y_train, X_test, y_test, C=q["C"], scale=q["scale"], verbose=False)
+                    run[str(p)] = {"test_acc": r["test_acc"], "kernel_error": r["max_kernel_error_vs_exact"]}
+                results[f"{n}q"].append(run)
+        QSVM.simulator = noiseless
+
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(results, f, indent=2)
+
+    print(f"\n=== Noise study: {n_train} training samples, 1024 shots, CNOT error p (1-qubit gates p/10) ===")
+    print(f"{'Case':<6} | {'p':>5} | {'Test acc':>15} | {'max |K - K_exact|':>17}")
+    for case, runs in results.items():
+        for p in runs[0]:
+            acc = np.array([run[p]["test_acc"] for run in runs])
+            err = np.mean([run[p]["kernel_error"] for run in runs])
+            print(f"{case:<6} | {p:>5} | {acc.mean():>7.1%} ± {acc.std(ddof=1):>5.1%} | {err:>17.3f}")
