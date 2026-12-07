@@ -1,6 +1,7 @@
-qiskit
-qiskit_aer
-numpy
-scikit-learn
-matplotlib
-pylatexenc 
+# Tested with Python 3.13
+qiskit==2.6.2
+qiskit_aer==0.18.4
+numpy==2.5.5
+scikit-learn==1.9.1
+matplotlib==3.11.2
+pylatexenc==2.11
