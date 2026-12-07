@@ -10,6 +10,10 @@ def main():
     '''
     print_circuit_table()
 
+    # PHASE 4: same table for 8, 16 and 30 features --> what a problem large enough to matter would take
+    print("\nScale-up: kernel circuit for more features (30 = every feature in the dataset)")
+    print_circuit_table((8, 16, 30))
+
     draw_smallest_circuit("kernel_circuit_2q.png")
 
     '''
