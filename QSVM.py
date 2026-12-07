@@ -380,10 +380,11 @@ class QSVM:
 
 
 ### Visualizations and summary of circuits ###
-def print_circuit_table():
+def print_circuit_table(sizes=(2, 4)):
     """Print qubits, depth and CNOT (cx) count for n=2, n=4"""
+     # PHASE 4 CHANGE: `sizes` argument so main.py can also print 8, 16 and 30 features (scale-up numbers)
     print(f"{'Qubits':>6} | {'Depth before':>12} | {'Depth after':>11} | {'Two-qubit gates':>15}")
-    for n in (2, 4):
+    for n in sizes:
         s = circuit_stats(n)
         print(f"{s['qubits']:>6} | {s['logical_depth']:>12} | {s['transpiled_depth']:>11} | {s['two_qubit_gates']:>15}")
 

@@ -67,7 +67,7 @@ def build_preprocessor(n_features, scale=1.0):
     return make_pipeline(
         StandardScaler(),
         PCA(n_components=n_features),
-        MinMaxScaler(feature_range=(0, scale * np.pi), clip=True),
+        MinMaxScaler(feature_range=(0, scale * np.pi), clip=True), # type: ignore
     )
 
 
