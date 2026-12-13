@@ -226,3 +226,6 @@ __marimo__/
 annotated.py
 phase_instructions
 slide_figures/
+
+# Venv
+.venv/
