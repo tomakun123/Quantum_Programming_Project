@@ -10,17 +10,19 @@ QSVM with a ZZ-feature-map quantum kernel vs. a classical RBF SVM on scikit-lear
 - `experiments.py`: RBF SVM baseline, Phase 3 test cases, Phase 4 full sweep, shots study and noise study
 - `figures.py`: `make_figures()` saves every figure to `figures/` from the saved results
 - `main.py`: runs everything in order and prints every reported number
+- `report_stats.py`: prints the extra numbers in the Phase 4 report (paired differences, chosen hyperparameters, kernel spread vs shot noise, routed CNOT counts, hardware time estimates, the untuned Phase 3 baseline, the derived numbers in the Discussion); reads `results/`, about 5 minutes
 - `results/`: saved results (`sweep.json`, `shots.json`, `noise.json`)
 - `figures/`: saved figures (accuracy vs training size, kernel heatmaps, circuit, shots and noise)
 
-## How to run
+## How to run (with venv)
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 python main.py
+python report_stats.py
 ```
-
-Run it from the repository folder (results and figures are saved relative to it). `main.py` does, in order:
 
 | Part | What it prints / saves | Time |
 |---|---|---|
